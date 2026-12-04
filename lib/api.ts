@@ -63,6 +63,31 @@ export const api = {
   del: <T>(path: string) => request<T>(path, { method: 'DELETE' }),
 };
 
+/**
+ * The shop's printers and prices. Every call is answered for the signed-in
+ * shop; no organization is ever named from here.
+ */
+export const shopApi = {
+  printers: () => api.get<ShopPrinter[]>('/shop/printers'),
+
+  loadouts: (printerId: string) =>
+    api.get<PrinterLoadout[]>(`/shop/printers/${encodeURIComponent(printerId)}/loadouts`),
+
+  /** Replaces the printer's enabled paper types with exactly `paperTypeCodes`. */
+  setLoadouts: (printerId: string, paperTypeCodes: string[]) =>
+    api.put<PrinterLoadout[]>(`/shop/printers/${encodeURIComponent(printerId)}/loadouts`, {
+      paperTypeCodes,
+    }),
+
+  /** The price grid: shop-wide, or as one QR point sees it when `kioskId` is given. */
+  priceGrid: (kioskId: string | null) =>
+    api.get<PriceGridRow[]>(`/shop/prices${buildQuery({ kioskId: kioskId || undefined })}`),
+
+  /** Writes rates effective now. `kioskId` null sets the shop-wide price. */
+  setPrices: (kioskId: string | null, rates: PriceRate[]) =>
+    api.put<PriceGridRow[]>('/shop/prices', { kioskId: kioskId || null, rates }),
+};
+
 export function buildQuery(params: Record<string, string | number | undefined | null>): string {
   const q = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) {
@@ -159,6 +184,47 @@ export interface PrinterRow {
   paperLevel: number | null;
   inkLevelBlack: number | null;
   capabilities: { color: boolean; doubleSided: boolean };
+}
+
+/** A printer at one of the shop's QR points, as GET /admin/shop/printers returns it. */
+export interface ShopPrinter {
+  id: string;
+  name: string;
+  status: string;
+  kioskId: string;
+  kioskCode: string;
+  kioskName: string;
+  supportsColor: boolean;
+  supportsDoubleSided: boolean;
+  maxCopies: number;
+}
+
+/** One active paper type and whether this printer has it loaded. */
+export interface PrinterLoadout {
+  paperTypeCode: string;
+  label: string;
+  paperSize: string;
+  finish: string;
+  enabled: boolean;
+}
+
+export type ColorMode = 'bw' | 'color';
+
+/** One cell of the price grid. `shopPrice` is shop-wide; `kioskPrice` is that QR point's override. */
+export interface PriceGridRow {
+  paperType: string;
+  label: string;
+  paperSize: string;
+  finish: string;
+  colorMode: ColorMode;
+  shopPrice: number | null;
+  kioskPrice: number | null;
+}
+
+export interface PriceRate {
+  paperType: string;
+  colorMode: ColorMode;
+  pricePerPage: number;
 }
 
 export interface AttentionRow {

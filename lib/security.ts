@@ -74,6 +74,13 @@ const SHOP_ROUTES: ReadonlyArray<readonly [string, string]> = [
   ['PATCH', 'kiosks/:id'],
   ['GET', 'printers'],
   ['POST', 'printers/:id/revoke'],
+  // The shop's printers, the paper each has loaded, and its per paper type prices.
+  // Loadouts are written by owners and managers; the backend refuses viewers.
+  ['GET', 'shop/printers'],
+  ['GET', 'shop/printers/:id/loadouts'],
+  ['PUT', 'shop/printers/:id/loadouts'],
+  ['GET', 'shop/prices'],
+  ['PUT', 'shop/prices'],
   ['GET', 'attention'],
   ['GET', 'reports/summary'],
   ['GET', 'reports/series'],
