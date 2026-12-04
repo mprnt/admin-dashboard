@@ -260,6 +260,31 @@ test('shop allowlist: case and prefix tricks do not match', () => {
   assert.equal(isShopRoute('GET', ['admin']), false);
 });
 
+test('shop allowlist: printer paper and price grid routes are reachable', () => {
+  const printer = '3f1c9a52-7d0e-4b0a-9c1f-2f6f7a1d9e10';
+  for (const [m, p] of [
+    ['GET', 'admin/shop/printers'],
+    ['GET', `admin/shop/printers/${printer}/loadouts`],
+    ['PUT', `admin/shop/printers/${printer}/loadouts`],
+    ['GET', 'admin/shop/prices'],
+    ['PUT', 'admin/shop/prices'],
+  ] as const) {
+    assert.equal(route(m, p), true, `${m} ${p}`);
+  }
+});
+
+test('shop allowlist: printer paper and price routes do not open anything wider', () => {
+  const printer = '3f1c9a52-7d0e-4b0a-9c1f-2f6f7a1d9e10';
+  assert.equal(route('DELETE', `admin/shop/printers/${printer}/loadouts`), false);
+  assert.equal(route('POST', `admin/shop/printers/${printer}/loadouts`), false);
+  assert.equal(route('POST', 'admin/shop/prices'), false);
+  assert.equal(route('DELETE', 'admin/shop/prices'), false);
+  assert.equal(route('GET', 'admin/shop/printers/x/y/loadouts'), false, 'extra segment');
+  assert.equal(route('GET', 'admin/shop/printers/../loadouts'), false, 'no traversal');
+  assert.equal(route('GET', 'admin/shop/prices/extra'), false);
+  assert.equal(route('PUT', 'admin/shop/printers'), false, 'no write to the list');
+});
+
 test('shop allowlist: method is case-insensitive, as HTTP clients vary', () => {
   assert.equal(isShopRoute('get', ['admin', 'shop']), true);
   assert.equal(isShopRoute('delete', ['admin', 'shop']), false);

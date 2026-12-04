@@ -41,6 +41,8 @@ const NAV: NavItem[] = [
   { href: '/printers', label: 'Printers', icon: 'printer', permission: 'printers:read', primary: true, group: 'operate' },
   { href: '/attention', label: 'Needs you', icon: 'alert', permission: 'reports:read', primary: true, group: 'operate' },
   { href: '/pricing', label: 'Pricing', icon: 'tag', permission: 'pricing:read', group: 'manage' },
+  { href: '/printer-paper', label: 'Printer paper', icon: 'printer', permission: 'printers:read', group: 'manage' },
+  { href: '/paper-prices', label: 'Paper prices', icon: 'tag', permission: 'pricing:read', group: 'manage' },
   { href: '/staff', label: 'Staff', icon: 'users', permission: 'staff:read', group: 'manage' },
   { href: '/shop', label: 'Your shop', icon: 'building', permission: 'reports:read', group: 'manage' },
   { href: '/audit', label: 'Audit log', icon: 'shield', permission: 'audit:read', group: 'manage' },
