@@ -285,6 +285,15 @@ test('shop allowlist: printer paper and price routes do not open anything wider'
   assert.equal(route('PUT', 'admin/shop/printers'), false, 'no write to the list');
 });
 
+test('shop allowlist: billing reads and the pay action are reachable, nothing else', () => {
+  assert.equal(route('GET', 'admin/billing/subscription'), true);
+  assert.equal(route('POST', 'admin/billing/subscription/pay'), true);
+  assert.equal(route('GET', 'admin/billing/subscription/pay'), false, 'pay is POST only');
+  assert.equal(route('PUT', 'admin/billing/subscription'), false);
+  assert.equal(route('POST', 'admin/billing/subscription'), false);
+  assert.equal(route('POST', 'admin/billing/subscription/pay/extra'), false);
+});
+
 test('shop allowlist: method is case-insensitive, as HTTP clients vary', () => {
   assert.equal(isShopRoute('get', ['admin', 'shop']), true);
   assert.equal(isShopRoute('delete', ['admin', 'shop']), false);
