@@ -582,3 +582,34 @@ button:active:not(:disabled) {
     transform: none;
   }
 }
+
+/* Payment done: a tick that draws itself, then the message rises in. */
+@keyframes bill-tick-draw {
+  from { stroke-dashoffset: 40; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes bill-done-rise {
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+
+.bill-done-tick {
+  stroke-dasharray: 40;
+  stroke-dashoffset: 40;
+  animation: bill-tick-draw 0.6s ease-out 0.1s forwards;
+}
+
+.bill-done-rise {
+  animation: bill-done-rise 0.5s ease-out 0.3s both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bill-done-tick {
+    stroke-dashoffset: 0;
+    animation: none;
+  }
+  .bill-done-rise {
+    animation: none;
+  }
+}

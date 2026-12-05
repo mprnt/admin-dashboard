@@ -18,6 +18,7 @@ import { Card, CardHeader, ErrorState, EmptyState, PageHeader, Trend } from '@/c
 import { PeriodFilter } from '@/components/PeriodFilter';
 import { RevenueSplitCard } from '@/components/RevenueSplitCard';
 import { BillingCard } from '@/components/BillingCard';
+import { BillingNotice } from '@/components/BillingNotice';
 import { Icon } from '@/components/Icon';
 import { AreaTrend, type TrendMetric } from '@/components/viz/AreaTrend';
 import { DayGrid } from '@/components/viz/DayGrid';
@@ -101,6 +102,8 @@ export default function OverviewPage() {
         subtitle="Money coming in, anything that needs you, and your printers."
         actions={<PeriodFilter value={period} onChange={setPeriod} timezone={summary.data?.range.timezone} />}
       />
+
+      <BillingNotice />
 
       {/* Anything needing a person comes first. When there is nothing, say so plainly. */}
       {!allClear && (needsAttention > 0 || offline > 0 || lowPaper > 0) && (

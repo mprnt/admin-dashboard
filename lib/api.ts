@@ -8,6 +8,7 @@
  */
 
 import { isSessionExpired, passwordChangeRedirect } from '@/lib/security';
+import { subscriptionLockedRedirect } from '@/lib/billing';
 
 
 export class ApiError extends Error {
@@ -45,6 +46,12 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     if (typeof window !== 'undefined') {
       const target = passwordChangeRedirect(res.status, body, window.location.pathname);
       if (target) window.location.href = target;
+    }
+    // Bill unpaid past the grace period: printing is paused, so every other
+    // screen sends the shop to the billing page to pay.
+    if (typeof window !== 'undefined') {
+      const billing = subscriptionLockedRedirect(res.status, body, window.location.pathname);
+      if (billing) window.location.href = billing;
     }
     throw new ApiError(message || `Request failed (${res.status})`, res.status, code);
   }
@@ -86,6 +93,14 @@ export const shopApi = {
   /** Writes rates effective now. `kioskId` null sets the shop-wide price. */
   setPrices: (kioskId: string | null, rates: PriceRate[]) =>
     api.put<PriceGridRow[]>('/shop/prices', { kioskId: kioskId || null, rates }),
+};
+
+/** The shop's monthly plan and its bill. Open even while printing is paused. */
+export const billingApi = {
+  subscription: () => api.get<Subscription>('/billing/subscription'),
+
+  /** Creates the order for this month's bill, to pay through the checkout. Owner only. */
+  payBill: () => api.post<SubscriptionPayment>('/billing/subscription/pay'),
 };
 
 export function buildQuery(params: Record<string, string | number | undefined | null>): string {
@@ -225,6 +240,36 @@ export interface PriceRate {
   paperType: string;
   colorMode: ColorMode;
   pricePerPage: number;
+}
+
+/**
+ * Where the shop stands on its monthly plan. `reminder`, `due` and `grace` still
+ * print; `locked` does not, until the bill is paid.
+ */
+export type SubscriptionState = 'active' | 'reminder' | 'due' | 'grace' | 'locked';
+
+export interface Subscription {
+  state: SubscriptionState;
+  /** The next bill date, as YYYY-MM-DD. */
+  billDate: string;
+  /** Last day printing continues without payment, when the bill is overdue. */
+  graceEndsOn: string | null;
+  printerCount: number;
+  /** Whole rupees per month. */
+  amount: number;
+  lastPaidBillDate: string | null;
+  /** True once per bill cycle, when the shop should be told about its bill. */
+  showPopup: boolean;
+  keyId: string;
+}
+
+/** An order to pay the bill. `amount` is whole rupees; the checkout needs paise. */
+export interface SubscriptionPayment {
+  orderId: string;
+  amount: number;
+  currency: 'INR';
+  keyId: string;
+  billDate: string;
 }
 
 export interface AttentionRow {

@@ -81,6 +81,10 @@ const SHOP_ROUTES: ReadonlyArray<readonly [string, string]> = [
   ['PUT', 'shop/printers/:id/loadouts'],
   ['GET', 'shop/prices'],
   ['PUT', 'shop/prices'],
+  // The shop's monthly plan and its bill. These stay open while printing is paused,
+  // so the shop can always pay; the pay route is owner only, enforced by the backend.
+  ['GET', 'billing/subscription'],
+  ['POST', 'billing/subscription/pay'],
   ['GET', 'attention'],
   ['GET', 'reports/summary'],
   ['GET', 'reports/series'],
