@@ -70,6 +70,10 @@ const SHOP_ROUTES: ReadonlyArray<readonly [string, string]> = [
   ['PUT', 'shop/contact'],
   ['PUT', 'shop/payout'],
   ['PUT', 'shop/pricing'],
+  // Refunds for payments taken on the shop's own Razorpay account, and the shop's own keys.
+  // The backend refuses refunds for MPRNT's account here, and only owners can set keys.
+  ['POST', 'print-jobs/:id/refund'],
+  ['PUT', 'shop/razorpay-keys'],
   ['GET', 'kiosks'],
   ['PATCH', 'kiosks/:id'],
   ['GET', 'printers'],

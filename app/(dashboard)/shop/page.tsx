@@ -18,6 +18,7 @@ import {
 import { Icon } from '@/components/Icon';
 import { ContactLine } from '@/components/ContactSupport';
 import { ShopDetailsCard } from '@/components/ShopDetailsCard';
+import { RazorpayAccountCard } from '@/components/RazorpayAccountCard';
 
 /**
  * Your shop: who you are to MPRNT, how long you have been here, and what you
@@ -180,6 +181,7 @@ export default function ShopPage() {
         </Card>
 
         <ShopDetailsCard data={data} loading={loading} onSaved={reload} />
+        <RazorpayAccountCard data={data} loading={loading} onSaved={reload} />
       </div>
 
       <ContactLine subject="Update my shop details">

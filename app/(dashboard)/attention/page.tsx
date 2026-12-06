@@ -2,10 +2,10 @@
 
 import React from 'react';
 import { useApi } from '@/lib/useApi';
-import type { AttentionRow } from '@/lib/api';
+import { shopApi, type AttentionRow } from '@/lib/api';
 import { currency, dateTime, relativeAge } from '@/lib/format';
 import { jobState, plural } from '@/lib/plain';
-import { Card, CardHeader, EmptyState, ErrorState, PageHeader, SkeletonRows } from '@/components/ui';
+import { Button, Card, CardHeader, EmptyState, ErrorState, Modal, PageHeader, SkeletonRows } from '@/components/ui';
 import { Callout, StateBadge, TechnicalDetails } from '@/components/Plain';
 import { Icon } from '@/components/Icon';
 import { Pagination } from '@/components/Pagination';
@@ -26,6 +26,9 @@ export default function AttentionPage() {
 
   const jobs = data?.jobs ?? [];
   const refundCandidates = jobs.filter((j) => j.refundCandidate);
+  // MPRNT refunds payments on its own account; this shop refunds payments on its own.
+  const mprntRefunds = refundCandidates.filter((j) => j.refundBy !== 'shop');
+  const shopRefunds = refundCandidates.filter((j) => j.refundBy === 'shop');
   const waitingCount = jobs.length - refundCandidates.length;
 
   // The queue comes back whole, so the pages are cut here.
@@ -48,18 +51,27 @@ export default function AttentionPage() {
 
       {!loading && !error && (
         refundCandidates.length > 0 ? (
-          <Callout tone="warn" title={`${plural(refundCandidates.length, 'customer')} waiting over an hour`}>
-            <p>These will not print on their own. Ask MPRNT to refund them.</p>
-            <ContactLine
-              className="mt-2"
-              subject={`Refunds for ${plural(refundCandidates.length, 'waiting job')}`}
-              body={refundCandidates
-                .map((j) => `Job ID: ${j.jobId}\nQR point: ${j.kiosk.code}\nAmount: ${currency(j.amount)}\nPaid: ${dateTime(j.createdAt)}`)
-                .join('\n\n')}
-            >
-              Contact MPRNT and they will refund them:
-            </ContactLine>
-          </Callout>
+          <>
+            {shopRefunds.length > 0 && (
+              <Callout tone="warn" title={`${plural(shopRefunds.length, 'customer')} waiting over an hour`}>
+                <p>These will not print on their own. Refund them from here. The money goes back from your own Razorpay account.</p>
+              </Callout>
+            )}
+            {mprntRefunds.length > 0 && (
+              <Callout tone="warn" title={`${plural(mprntRefunds.length, 'customer')} waiting over an hour`}>
+                <p>These will not print on their own. Ask MPRNT to refund them.</p>
+                <ContactLine
+                  className="mt-2"
+                  subject={`Refunds for ${plural(mprntRefunds.length, 'waiting job')}`}
+                  body={mprntRefunds
+                    .map((j) => `Job ID: ${j.jobId}\nQR point: ${j.kiosk.code}\nAmount: ${currency(j.amount)}\nPaid: ${dateTime(j.createdAt)}`)
+                    .join('\n\n')}
+                >
+                  Contact MPRNT and they will refund them:
+                </ContactLine>
+              </Callout>
+            )}
+          </>
         ) : waitingCount > 0 ? (
           <Callout tone="neutral" title={`${plural(waitingCount, 'paid job')} waiting for a printer`}>
             They will print when a printer is free. Nothing for you to do yet. If one waits over an hour, it will
@@ -84,7 +96,7 @@ export default function AttentionPage() {
             <div ref={listRef} className={LIST_BODY}>
               <ul className="divide-y divide-border">
                 {visible.map((job) => (
-                  <AttentionItem key={job.jobId} job={job} />
+                  <AttentionItem key={job.jobId} job={job} onRefunded={reload} />
                 ))}
               </ul>
             </div>
@@ -108,7 +120,7 @@ export default function AttentionPage() {
   );
 }
 
-function AttentionItem({ job }: { job: AttentionRow }) {
+function AttentionItem({ job, onRefunded }: { job: AttentionRow; onRefunded: () => void }) {
   const state = jobState(job);
   return (
     <li className="p-4 sm:p-5">
@@ -128,7 +140,12 @@ function AttentionItem({ job }: { job: AttentionRow }) {
       {job.errorMessage && <p className="mt-1 text-sm text-error">What went wrong: {job.errorMessage}</p>}
 
       <div className="mt-3">
-        {job.refundCandidate ? (
+        {job.refundCandidate && job.refundBy === 'shop' ? (
+          <div className="rounded-xl bg-warning/5 px-3 py-2.5">
+            <p className="text-sm font-semibold text-text">Next step: refund this customer from your Razorpay account.</p>
+            <ShopRefundButton job={job} onRefunded={onRefunded} />
+          </div>
+        ) : job.refundCandidate ? (
           <div className="rounded-xl bg-warning/5 px-3 py-2.5">
             <p className="text-sm font-semibold text-text">Next step: ask MPRNT to refund this customer.</p>
             <ContactLine
@@ -155,5 +172,55 @@ function AttentionItem({ job }: { job: AttentionRow }) {
         </TechnicalDetails>
       </div>
     </li>
+  );
+}
+
+/**
+ * Refunds a paid job from the shop's own Razorpay account. The reason is kept with the refund.
+ * The backend refuses this for MPRNT's own payments, so a wrong button cannot move money.
+ */
+function ShopRefundButton({ job, onRefunded }: { job: AttentionRow; onRefunded: () => void }) {
+  const [open, setOpen] = React.useState(false);
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+
+  async function refund() {
+    setBusy(true);
+    setError(null);
+    try {
+      await shopApi.refundJob(job.jobId, 'Printer did not print the job. Refunded by the shop.');
+      setOpen(false);
+      onRefunded();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'The refund did not go through. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <div className="mt-2">
+        <Button size="sm" variant="danger" onClick={() => setOpen(true)}>
+          Refund {currency(job.amount)}
+        </Button>
+      </div>
+      <Modal open={open} title="Refund this customer?" onClose={() => setOpen(false)}>
+        <div className="space-y-4">
+          <p className="text-sm text-text">
+            {currency(job.amount)} goes back to the customer from your own Razorpay account. A refund cannot be undone.
+          </p>
+          {error && <p className="text-sm text-error">{error}</p>}
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setOpen(false)} disabled={busy}>
+              Cancel
+            </Button>
+            <Button variant="danger" onClick={refund} loading={busy}>
+              Refund
+            </Button>
+          </div>
+        </div>
+      </Modal>
+    </>
   );
 }

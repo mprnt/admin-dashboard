@@ -90,6 +90,14 @@ export const shopApi = {
   priceGrid: (kioskId: string | null) =>
     api.get<PriceGridRow[]>(`/shop/prices${buildQuery({ kioskId: kioskId || undefined })}`),
 
+  /** Refunds a paid job whose money went to this shop's own account. */
+  refundJob: (jobId: string, reason: string) =>
+    api.post<unknown>(`/print-jobs/${encodeURIComponent(jobId)}/refund`, { reason }),
+
+  /** Connects the shop's own Razorpay account. The secret is stored, never shown again. */
+  setRazorpayKeys: (keyId: string, keySecret: string) =>
+    api.put<unknown>('/shop/razorpay-keys', { keyId, keySecret }),
+
   /** Writes rates effective now. `kioskId` null sets the shop-wide price. */
   setPrices: (kioskId: string | null, rates: PriceRate[]) =>
     api.put<PriceGridRow[]>('/shop/prices', { kioskId: kioskId || null, rates }),
@@ -284,6 +292,8 @@ export interface AttentionRow {
   errorCode: string | null;
   errorMessage: string | null;
   refundCandidate: boolean;
+  /** Who refunds this job: MPRNT, or this shop when the money went to its own account. */
+  refundBy: 'platform' | 'shop';
 }
 
 export interface KioskRow {
@@ -383,6 +393,15 @@ export interface ShopProfile {
     upiId: string | null;
     updatedBy: DetailsSource | null;
     updatedAt: string | null;
+  };
+  /** Whose Razorpay account takes this shop's payments. */
+  payment: {
+    mode: 'platform' | 'shop';
+    /** A note from MPRNT: until when the shop is on MPRNT's account. */
+    modeUntil: string | null;
+    /** The shop's own key ID (not the secret), or null when none is connected. */
+    keyId: string | null;
+    connectedAt: string | null;
   };
   /** When the shop joined, UTC ISO. */
   memberSince: string;

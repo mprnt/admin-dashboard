@@ -186,6 +186,9 @@ test('shop allowlist: everything the dashboard itself uses is reachable', () => 
     ['GET', 'admin/audit'],
     ['GET', 'admin/audit/actions'],
     ['POST', 'admin/auth/change-password'],
+    // a shop refunds only its own account's payments; the backend makes that call
+    ['POST', 'admin/print-jobs/3f1c9a52-7d0e-4b0a-9c1f-2f6f7a1d9e10/refund'],
+    ['PUT', 'admin/shop/razorpay-keys'],
   ] as const) {
     assert.equal(route(m, p), true, `${m} ${p}`);
   }
@@ -222,7 +225,6 @@ test('shop allowlist: platform routes are not reachable, whatever the method', (
     ['POST', 'admin/billing/plans'],
     ['GET', 'admin/billing/contracts'],
     ['POST', 'admin/billing/charges/3f1c9a52-7d0e-4b0a-9c1f-2f6f7a1d9e10/settle'],
-    ['POST', 'admin/print-jobs/3f1c9a52-7d0e-4b0a-9c1f-2f6f7a1d9e10/refund'],
     // permissions: a shop cannot reshape its own staff's access from here
     ['PUT', 'admin/users/3f1c9a52-7d0e-4b0a-9c1f-2f6f7a1d9e10/permissions'],
     ['GET', 'admin/users/3f1c9a52-7d0e-4b0a-9c1f-2f6f7a1d9e10/permissions'],
