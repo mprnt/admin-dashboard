@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { Shell } from '@/components/Shell';
 import { getProfile, remoteApiHost } from '@/lib/session';
+import { CashApprovalCenter } from '@/components/CashApprovalCenter';
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const profile = await getProfile();
@@ -16,6 +17,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
   return (
     <Shell profile={profile} remoteApi={remoteApiHost()}>
       {children}
+      <CashApprovalCenter />
     </Shell>
   );
 }

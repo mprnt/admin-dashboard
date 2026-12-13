@@ -38,6 +38,7 @@ export interface NavItem {
 const NAV: NavItem[] = [
   { href: '/', label: 'Overview', icon: 'home', primary: true, group: 'operate' },
   { href: '/sessions', label: 'Print history', icon: 'receipt', permission: 'sessions:read', primary: true, group: 'operate' },
+  { href: '/cash', label: 'Cash', icon: 'tag', permission: 'cash:approve', primary: true, group: 'operate' },
   { href: '/printers', label: 'Printers', icon: 'printer', permission: 'printers:read', primary: true, group: 'operate' },
   { href: '/attention', label: 'Needs you', icon: 'alert', permission: 'reports:read', primary: true, group: 'operate' },
   { href: '/pricing', label: 'Pricing', icon: 'tag', permission: 'pricing:read', group: 'manage' },

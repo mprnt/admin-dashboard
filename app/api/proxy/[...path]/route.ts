@@ -134,6 +134,8 @@ async function handle(req: NextRequest, ctx: { params: Promise<{ path: string[] 
       },
       body: rawBody,
       cache: 'no-store',
+      // Stops the backend stream when the browser closes its live connection.
+      signal: req.signal,
     });
 
   let upstream: Response;
@@ -179,6 +181,21 @@ async function handle(req: NextRequest, ctx: { params: Promise<{ path: string[] 
   }
 
   const contentType = upstream.headers.get('content-type') || '';
+
+  // Live updates (Server-Sent Events) are passed through as they arrive; buffering
+  // them would hold every event until the connection closes.
+  if (contentType.includes('text/event-stream') && upstream.body) {
+    const res = new NextResponse(upstream.body, {
+      status: upstream.status,
+      headers: {
+        'content-type': 'text/event-stream',
+        'cache-control': 'no-cache, no-transform',
+        'x-accel-buffering': 'no',
+      },
+    });
+    if (refreshed) setAuthCookies(res, refreshed.tokens, refreshed.profile);
+    return res;
+  }
 
   // CSV exports and other non-JSON responses stream through untouched.
   if (!contentType.includes('application/json')) {

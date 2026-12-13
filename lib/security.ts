@@ -85,6 +85,12 @@ const SHOP_ROUTES: ReadonlyArray<readonly [string, string]> = [
   ['PUT', 'shop/printers/:id/loadouts'],
   ['GET', 'shop/prices'],
   ['PUT', 'shop/prices'],
+  // Cash at the counter: any shop staff may approve or refuse a waiting order; owners and managers set the limit.
+  ['GET', 'shop/cash-approvals'],
+  ['GET', 'shop/cash-approvals/stream'],
+  ['POST', 'shop/cash-approvals/:id/approve'],
+  ['POST', 'shop/cash-approvals/:id/reject'],
+  ['PUT', 'shop/cash-settings'],
   // The shop's monthly plan and its bill. These stay open while printing is paused,
   // so the shop can always pay; the pay route is owner only, enforced by the backend.
   ['GET', 'billing/subscription'],
