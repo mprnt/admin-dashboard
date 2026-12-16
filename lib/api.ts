@@ -233,7 +233,12 @@ export interface PrinterLoadout {
 
 export type ColorMode = 'bw' | 'color';
 
-/** One cell of the price grid. `shopPrice` is shop-wide; `kioskPrice` is that QR point's override. */
+/**
+ * One row of the price grid: a paper type in one colour mode. `shopPrice` and
+ * `kioskPrice` are per page, one side. `shopDoublePrice` and `kioskDoublePrice`
+ * are per physical sheet, both sides, and null where none is set (a two-sided
+ * sheet then costs the one-side page price).
+ */
 export interface PriceGridRow {
   paperType: string;
   label: string;
@@ -242,11 +247,17 @@ export interface PriceGridRow {
   colorMode: ColorMode;
   shopPrice: number | null;
   kioskPrice: number | null;
+  shopDoublePrice?: number | null;
+  kioskDoublePrice?: number | null;
 }
+
+export type PriceSides = 'single' | 'double';
 
 export interface PriceRate {
   paperType: string;
   colorMode: ColorMode;
+  /** Defaults to single. A double-sided rate is per sheet. */
+  printSides?: PriceSides;
   pricePerPage: number;
 }
 

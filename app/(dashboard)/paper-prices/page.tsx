@@ -3,7 +3,7 @@
 import React from 'react';
 import { useApi } from '@/lib/useApi';
 import { useProfile } from '@/lib/useProfile';
-import { shopApi, ApiError, type KioskRow, type PriceGridRow } from '@/lib/api';
+import { shopApi, ApiError, type KioskRow, type PriceGridRow, type PriceSides } from '@/lib/api';
 import { currency } from '@/lib/format';
 import {
   canSetPrices,
@@ -11,6 +11,7 @@ import {
   countChanged,
   effectivePrice,
   groupPriceGrid,
+  priceCellKey,
   priceToInput,
   type PaperPriceRow,
   type PriceCell,
@@ -29,12 +30,14 @@ import {
 } from '@/components/ui';
 import { ViewOnlyNote } from '@/components/PaperLoadouts';
 
-/** Key for one editable cell: its paper type and colour mode. */
-const cellKey = (paperType: string, colorMode: 'bw' | 'color') => `${paperType}:${colorMode}`;
+/** The four prices a paper type has: each colour mode, one side and two sides. */
+const SIDES: readonly PriceSides[] = ['single', 'double'];
+const MODES = ['bw', 'color'] as const;
 
 /**
- * What a shop charges per page, for each paper type in black and white and in
- * colour.
+ * What a shop charges, for each paper type in black and white and in colour, one
+ * side and two sides. One side is priced per page; two sides per sheet (both
+ * pages on one sheet), so a two-sided sheet can cost less than two pages.
  *
  * The shop-wide prices apply everywhere. A QR point can have its own price for
  * a cell: pick it from the list and the grid shows what that point charges.
@@ -62,7 +65,9 @@ export default function PaperPricesPage() {
     if (!grid.data) return;
     const next: Record<string, string> = {};
     for (const row of grid.data) {
-      next[cellKey(row.paperType, row.colorMode)] = priceToInput(effectivePrice(row, atKiosk));
+      for (const sides of SIDES) {
+        next[priceCellKey(row.paperType, row.colorMode, sides)] = priceToInput(effectivePrice(row, atKiosk, sides));
+      }
     }
     setDraft(next);
     setError(null);
@@ -156,8 +161,10 @@ export default function PaperPricesPage() {
               <thead>
                 <tr className="text-left text-xs font-medium text-text-muted">
                   <th scope="col" className="px-4 py-3 sm:px-5">Paper</th>
-                  <th scope="col" className="px-4 py-3 sm:px-5">Black &amp; white, per page</th>
-                  <th scope="col" className="px-4 py-3 sm:px-5">Colour, per page</th>
+                  <th scope="col" className="px-4 py-3 sm:px-5">Black &amp; white, one side, per page</th>
+                  <th scope="col" className="px-4 py-3 sm:px-5">Black &amp; white, two sides, per sheet</th>
+                  <th scope="col" className="px-4 py-3 sm:px-5">Colour, one side, per page</th>
+                  <th scope="col" className="px-4 py-3 sm:px-5">Colour, two sides, per sheet</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -216,7 +223,11 @@ function kioskQuery(kioskId: string): string {
 
 function initialDraft(grid: PriceGridRow[], atKiosk: boolean): Record<string, string> {
   const next: Record<string, string> = {};
-  for (const row of grid) next[cellKey(row.paperType, row.colorMode)] = priceToInput(effectivePrice(row, atKiosk));
+  for (const row of grid) {
+    for (const sides of SIDES) {
+      next[priceCellKey(row.paperType, row.colorMode, sides)] = priceToInput(effectivePrice(row, atKiosk, sides));
+    }
+  }
   return next;
 }
 
@@ -229,16 +240,19 @@ function buildCells(
 ): PriceCell[] {
   const original = initialDraft(grid, atKiosk);
   return rows.flatMap((row) =>
-    (['bw', 'color'] as const).map((colorMode) => {
-      const key = cellKey(row.paperType, colorMode);
-      return {
-        paperType: row.paperType,
-        label: row.label,
-        colorMode,
-        original: original[key] ?? '',
-        draft: draft[key] ?? '',
-      };
-    })
+    MODES.flatMap((colorMode) =>
+      SIDES.map((printSides) => {
+        const key = priceCellKey(row.paperType, colorMode, printSides);
+        return {
+          paperType: row.paperType,
+          label: row.label,
+          colorMode,
+          printSides,
+          original: original[key] ?? '',
+          draft: draft[key] ?? '',
+        };
+      })
+    )
   );
 }
 
@@ -263,43 +277,50 @@ function PaperRowCells({
           {row.paperSize.toUpperCase()} · {row.finish}
         </p>
       </th>
-      {(['bw', 'color'] as const).map((colorMode) => {
-        const source = colorMode === 'bw' ? row.bw : row.color;
-        const key = cellKey(row.paperType, colorMode);
-        const label = `${row.label}, ${colorMode === 'bw' ? 'black and white' : 'colour'}`;
-        const overridden = atKiosk && source?.kioskPrice != null;
-        return (
-          <td key={colorMode} className="px-4 py-3 align-top sm:px-5">
-            <label htmlFor={`price-${key}`} className="sr-only">
-              {label} price per page
-            </label>
-            <div className="relative w-32">
-              <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-text-muted" aria-hidden="true">
-                ₹
-              </span>
-              <input
-                id={`price-${key}`}
-                type="number"
-                inputMode="decimal"
-                min={0}
-                max={1000}
-                step="0.01"
-                className={`${inputClass} pl-7 tabular`}
-                value={draft[key] ?? ''}
-                placeholder={atKiosk ? 'Shop price' : 'Not set'}
-                onChange={(e) => onChange(key, e.target.value)}
-                disabled={!canEdit}
-              />
-            </div>
-            {atKiosk && source && (
-              <p className="mt-1 text-xs text-text-muted">
-                Shop: {source.shopPrice === null ? 'not set' : currency(source.shopPrice)}
-                {overridden && <span className="font-semibold text-accent"> · set here</span>}
-              </p>
-            )}
-          </td>
-        );
-      })}
+      {MODES.flatMap((colorMode) =>
+        SIDES.map((printSides) => {
+          const source = colorMode === 'bw' ? row.bw : row.color;
+          const key = priceCellKey(row.paperType, colorMode, printSides);
+          const modeName = colorMode === 'bw' ? 'black and white' : 'colour';
+          const sidesName = printSides === 'double' ? 'two sides' : 'one side';
+          const unit = printSides === 'double' ? 'per sheet' : 'per page';
+          const label = `${row.label}, ${modeName}, ${sidesName}`;
+          const shopValue = printSides === 'double' ? source?.shopDoublePrice : source?.shopPrice;
+          const kioskValue = printSides === 'double' ? source?.kioskDoublePrice : source?.kioskPrice;
+          const overridden = atKiosk && kioskValue != null;
+          return (
+            <td key={key} className="px-4 py-3 align-top sm:px-5">
+              <label htmlFor={`price-${key}`} className="sr-only">
+                {label} price {unit}
+              </label>
+              <div className="relative w-32">
+                <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-text-muted" aria-hidden="true">
+                  ₹
+                </span>
+                <input
+                  id={`price-${key}`}
+                  type="number"
+                  inputMode="decimal"
+                  min={0}
+                  max={1000}
+                  step="0.01"
+                  className={`${inputClass} pl-7 tabular`}
+                  value={draft[key] ?? ''}
+                  placeholder={printSides === 'double' ? 'Page price' : atKiosk ? 'Shop price' : 'Not set'}
+                  onChange={(e) => onChange(key, e.target.value)}
+                  disabled={!canEdit}
+                />
+              </div>
+              {atKiosk && source && (
+                <p className="mt-1 text-xs text-text-muted">
+                  Shop: {shopValue == null ? (printSides === 'double' ? 'page price' : 'not set') : currency(shopValue)}
+                  {overridden && <span className="font-semibold text-accent"> · set here</span>}
+                </p>
+              )}
+            </td>
+          );
+        })
+      )}
     </tr>
   );
 }

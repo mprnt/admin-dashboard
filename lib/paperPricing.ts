@@ -7,7 +7,7 @@
  * backend checks the same permissions on every write.
  */
 
-import type { ColorMode, PrinterLoadout, PriceGridRow, PriceRate } from './api';
+import type { ColorMode, PrinterLoadout, PriceGridRow, PriceRate, PriceSides } from './api';
 
 /** Sanity ceiling per page, matching the backend. */
 export const MAX_PRICE_PER_PAGE = 1000;
@@ -71,11 +71,20 @@ export function groupPriceGrid(rows: readonly PriceGridRow[]): PaperPriceRow[] {
   return [...byType.values()];
 }
 
+/** Key for one editable cell: paper type, colour mode and sides. */
+export function priceCellKey(paperType: string, colorMode: ColorMode, sides: PriceSides): string {
+  return `${paperType}:${colorMode}:${sides}`;
+}
+
 /**
  * The price a customer is quoted for one cell. At a QR point, its override
  * wins over the shop-wide rule; shop-wide, only the shop rule applies.
  */
-export function effectivePrice(row: PriceGridRow, atKiosk: boolean): number | null {
+export function effectivePrice(row: PriceGridRow, atKiosk: boolean, sides: PriceSides = 'single'): number | null {
+  if (sides === 'double') {
+    if (atKiosk) return row.kioskDoublePrice ?? row.shopDoublePrice ?? null;
+    return row.shopDoublePrice ?? null;
+  }
   if (atKiosk) return row.kioskPrice ?? row.shopPrice;
   return row.shopPrice;
 }
@@ -110,13 +119,14 @@ export interface PriceCell {
   paperType: string;
   label: string;
   colorMode: ColorMode;
+  printSides: PriceSides;
   original: string;
   draft: string;
 }
 
 export type RateChanges =
   | { ok: true; rates: PriceRate[] }
-  | { ok: false; error: string; cell: { paperType: string; colorMode: ColorMode } };
+  | { ok: false; error: string; cell: { paperType: string; colorMode: ColorMode; printSides: PriceSides } };
 
 /**
  * The rates to send for the cells that changed. Unchanged cells are left out,
@@ -129,14 +139,21 @@ export function collectRateChanges(cells: readonly PriceCell[]): RateChanges {
     if (cell.draft.trim() === cell.original.trim()) continue;
     const parsed = parsePrice(cell.draft);
     if (!parsed.ok) {
-      const name = `${cell.label} ${cell.colorMode === 'bw' ? 'black and white' : 'colour'}`;
+      const name = `${cell.label} ${cell.colorMode === 'bw' ? 'black and white' : 'colour'}, ${
+        cell.printSides === 'double' ? 'two-sided' : 'one-sided'
+      }`;
       return {
         ok: false,
         error: `${name}: ${parsed.error}`,
-        cell: { paperType: cell.paperType, colorMode: cell.colorMode },
+        cell: { paperType: cell.paperType, colorMode: cell.colorMode, printSides: cell.printSides },
       };
     }
-    rates.push({ paperType: cell.paperType, colorMode: cell.colorMode, pricePerPage: parsed.value });
+    rates.push({
+      paperType: cell.paperType,
+      colorMode: cell.colorMode,
+      printSides: cell.printSides,
+      pricePerPage: parsed.value,
+    });
   }
   return { ok: true, rates };
 }

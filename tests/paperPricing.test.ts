@@ -112,6 +112,20 @@ test('effectivePrice: a kiosk override wins at that kiosk only', () => {
   assert.equal(effectivePrice(cell('A4_PLAIN', 'bw', null), true), null, 'nothing set anywhere');
 });
 
+test('effectivePrice: two-sided prices are per sheet, with their own kiosk override', () => {
+  const row = {
+    ...cell('A4_PLAIN', 'bw', 5, null),
+    shopDoublePrice: 8,
+    kioskDoublePrice: null,
+  };
+  assert.equal(effectivePrice(row, false, 'double'), 8, 'shop two-sided price');
+  assert.equal(effectivePrice(row, true, 'double'), 8, 'no kiosk override: shop two-sided price');
+  assert.equal(effectivePrice({ ...row, kioskDoublePrice: 7 }, true, 'double'), 7, 'kiosk override');
+  assert.equal(effectivePrice({ ...row, kioskDoublePrice: 7 }, false, 'double'), 8, 'shop view ignores it');
+  assert.equal(effectivePrice(row, true, 'single'), 5, 'one-sided price is unchanged');
+  assert.equal(effectivePrice({ ...row, shopDoublePrice: undefined }, false, 'double'), null, 'none set');
+});
+
 test('priceToInput shows an empty box for a missing price', () => {
   assert.equal(priceToInput(null), '');
   assert.equal(priceToInput(0), '0');
@@ -137,8 +151,16 @@ const priceCell = (
   paperType: string,
   colorMode: 'bw' | 'color',
   original: string,
-  draft: string
-): PriceCell => ({ paperType, label: paperType.replace('_', ' ').toLowerCase(), colorMode, original, draft });
+  draft: string,
+  printSides: 'single' | 'double' = 'single'
+): PriceCell => ({
+  paperType,
+  label: paperType.replace('_', ' ').toLowerCase(),
+  colorMode,
+  printSides,
+  original,
+  draft,
+});
 
 test('collectRateChanges sends only the cells that changed', () => {
   const result = collectRateChanges([
@@ -149,8 +171,8 @@ test('collectRateChanges sends only the cells that changed', () => {
   assert.deepEqual(result, {
     ok: true,
     rates: [
-      { paperType: 'A4_PLAIN', colorMode: 'color', pricePerPage: 6 },
-      { paperType: 'A3_GLOSSY', colorMode: 'bw', pricePerPage: 4.5 },
+      { paperType: 'A4_PLAIN', colorMode: 'color', printSides: 'single', pricePerPage: 6 },
+      { paperType: 'A3_GLOSSY', colorMode: 'bw', printSides: 'single', pricePerPage: 4.5 },
     ],
   });
 });
@@ -169,7 +191,7 @@ test('collectRateChanges stops the whole save on one bad changed cell, and names
   if (result.ok) return;
   assert.equal(result.cell.paperType, 'A4_PLAIN');
   assert.equal(result.cell.colorMode, 'color');
-  assert.match(result.error, /^a4 plain colour: /);
+  assert.match(result.error, /^a4 plain colour, one-sided: /);
 });
 
 test('an unset cell left blank is not a change, so it cannot block a save', () => {
