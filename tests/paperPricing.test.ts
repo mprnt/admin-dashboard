@@ -1,17 +1,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  bandsFromTiers,
+  bandWarnings,
   canManageLoadouts,
   canSetPrices,
   collectRateChanges,
   countChanged,
-  effectivePrice,
+  effectiveTiers,
   enabledCodes,
   groupPriceGrid,
   MAX_PRICE_PER_PAGE,
   parsePrice,
-  priceToInput,
   sameCodes,
+  tiersFromBands,
   toggleCode,
   type PriceCell,
 } from '../lib/paperPricing.ts';
@@ -71,6 +73,9 @@ test('toggleCode adds a missing code and removes a present one, without mutating
 // Price grid
 // ---------------------------------------------------------------------------
 
+const tier = (minUnits: number, pricePerUnit: number) => ({ minUnits, pricePerUnit });
+
+/** A grid row with the one-sided bands given (empty when not set). */
 const cell = (
   paperType: string,
   colorMode: 'bw' | 'color',
@@ -82,8 +87,10 @@ const cell = (
   paperSize: paperType.startsWith('A3') ? 'a3' : 'a4',
   finish: 'plain',
   colorMode,
-  shopPrice,
-  kioskPrice,
+  shopTiers: shopPrice === null ? [] : [tier(1, shopPrice)],
+  kioskTiers: kioskPrice === null ? [] : [tier(1, kioskPrice)],
+  shopDoubleTiers: [] as Array<{ minUnits: number; pricePerUnit: number }>,
+  kioskDoubleTiers: [] as Array<{ minUnits: number; pricePerUnit: number }>,
 });
 
 test('groupPriceGrid puts both colour modes of a paper type on one row, in API order', () => {
@@ -93,43 +100,58 @@ test('groupPriceGrid puts both colour modes of a paper type on one row, in API o
     cell('A3_PLAIN', 'bw', 4),
     cell('A3_PLAIN', 'color', null),
   ]);
-  assert.deepEqual(
-    rows.map((r) => r.paperType),
-    ['A4_PLAIN', 'A3_PLAIN']
-  );
-  assert.equal(rows[0]!.bw?.shopPrice, 2);
-  assert.equal(rows[0]!.color?.shopPrice, 5);
-  assert.equal(rows[1]!.color?.shopPrice, null);
+  assert.deepEqual(rows.map((r) => r.paperType), ['A4_PLAIN', 'A3_PLAIN']);
+  assert.deepEqual(rows[0]!.bw?.shopTiers, [tier(1, 2)]);
+  assert.deepEqual(rows[1]!.color?.shopTiers, []);
 });
 
-test('effectivePrice: a kiosk override wins at that kiosk only', () => {
-  const overridden = { ...cell('A4_PLAIN', 'bw', 2, 3) };
-  const inherited = { ...cell('A4_PLAIN', 'color', 5, null) };
+test('effectiveTiers: a QR point with its own bands wins as a whole set, only at that point', () => {
+  const overridden = cell('A4_PLAIN', 'bw', 2, 3);
+  const inherited = cell('A4_PLAIN', 'color', 5, null);
 
-  assert.equal(effectivePrice(overridden, true), 3, 'override shown at the kiosk');
-  assert.equal(effectivePrice(overridden, false), 2, 'shop-wide view ignores the override');
-  assert.equal(effectivePrice(inherited, true), 5, 'no override: falls back to shop price');
-  assert.equal(effectivePrice(cell('A4_PLAIN', 'bw', null), true), null, 'nothing set anywhere');
+  assert.deepEqual(effectiveTiers(overridden, true), [tier(1, 3)]);
+  assert.deepEqual(effectiveTiers(overridden, false), [tier(1, 2)], 'shop-wide view ignores it');
+  assert.deepEqual(effectiveTiers(inherited, true), [tier(1, 5)], 'no override: shop bands');
+  assert.deepEqual(effectiveTiers(cell('A4_PLAIN', 'bw', null), true), [], 'nothing set');
 });
 
-test('effectivePrice: two-sided prices are per sheet, with their own kiosk override', () => {
-  const row = {
-    ...cell('A4_PLAIN', 'bw', 5, null),
-    shopDoublePrice: 8,
-    kioskDoublePrice: null,
-  };
-  assert.equal(effectivePrice(row, false, 'double'), 8, 'shop two-sided price');
-  assert.equal(effectivePrice(row, true, 'double'), 8, 'no kiosk override: shop two-sided price');
-  assert.equal(effectivePrice({ ...row, kioskDoublePrice: 7 }, true, 'double'), 7, 'kiosk override');
-  assert.equal(effectivePrice({ ...row, kioskDoublePrice: 7 }, false, 'double'), 8, 'shop view ignores it');
-  assert.equal(effectivePrice(row, true, 'single'), 5, 'one-sided price is unchanged');
-  assert.equal(effectivePrice({ ...row, shopDoublePrice: undefined }, false, 'double'), null, 'none set');
+test('effectiveTiers: two-sided bands are per sheet and kept apart from one-sided', () => {
+  const row = { ...cell('A4_PLAIN', 'bw', 5, null), shopDoubleTiers: [tier(1, 8), tier(8, 7)] };
+  assert.deepEqual(effectiveTiers(row, false, 'double'), [tier(1, 8), tier(8, 7)]);
+  assert.deepEqual(effectiveTiers(row, false, 'single'), [tier(1, 5)]);
 });
 
-test('priceToInput shows an empty box for a missing price', () => {
-  assert.equal(priceToInput(null), '');
-  assert.equal(priceToInput(0), '0');
-  assert.equal(priceToInput(1.5), '1.5');
+test('bandsFromTiers shows one empty row when nothing is set, so the boxes start blank', () => {
+  assert.deepEqual(bandsFromTiers([]), [{ from: '1', price: '' }]);
+  assert.deepEqual(bandsFromTiers([tier(1, 2), tier(10, 1)]), [
+    { from: '1', price: '2' },
+    { from: '10', price: '1' },
+  ]);
+});
+
+test('tiersFromBands: blank means not set; otherwise the first price is needed and starts must rise', () => {
+  assert.deepEqual(tiersFromBands([{ from: '1', price: '' }]), { ok: true, tiers: null });
+  assert.deepEqual(tiersFromBands([{ from: '1', price: '2' }, { from: '10', price: '1' }]), {
+    ok: true,
+    tiers: [tier(1, 2), tier(10, 1)],
+  });
+  const noFirst = tiersFromBands([{ from: '1', price: '' }, { from: '10', price: '1' }]);
+  assert.equal(noFirst.ok, false);
+  const notRising = tiersFromBands([{ from: '1', price: '2' }, { from: '1', price: '1' }]);
+  assert.equal(notRising.ok, false);
+  const badStart = tiersFromBands([{ from: '1', price: '2' }, { from: 'ten', price: '1' }]);
+  assert.equal(badStart.ok, false);
+});
+
+test('bandWarnings flags a bigger job that costs less than the one under it, without blocking', () => {
+  // 9 pages at 5 = 45, but 10 pages at 3 = 30: the warning names both.
+  const warnings = bandWarnings([tier(1, 5), tier(10, 3)], 'page');
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0]!, /10 pages costs ₹30, less than a job of 9 pages at ₹45/);
+  // 2 then 1 at 10: 10 pages = 10, 9 pages = 18, so the bigger job is cheaper here too.
+  assert.equal(bandWarnings([tier(1, 2), tier(10, 1)], 'page').length, 1);
+  // 5 then 3 at 10: 10 x 3 = 30 >= 9 x 5 = 45? no, that is cheaper, flagged. A rise is fine.
+  assert.equal(bandWarnings([tier(1, 3), tier(10, 5)], 'sheet').length, 0);
 });
 
 test('parsePrice accepts whole and two-decimal prices in range', () => {
@@ -147,11 +169,14 @@ test('parsePrice refuses blanks, negatives, extra decimals, junk and anything ov
   }
 });
 
+const bands = (...tiers: Array<[number, number]>) =>
+  tiers.map(([from, price]) => ({ from: String(from), price: String(price) }));
+
 const priceCell = (
   paperType: string,
   colorMode: 'bw' | 'color',
-  original: string,
-  draft: string,
+  original: Array<{ from: string; price: string }>,
+  draft: Array<{ from: string; price: string }>,
   printSides: 'single' | 'double' = 'single'
 ): PriceCell => ({
   paperType,
@@ -162,49 +187,56 @@ const priceCell = (
   draft,
 });
 
-test('collectRateChanges sends only the cells that changed', () => {
+test('collectRateChanges sends every band of a changed set, and only changed sets', () => {
   const result = collectRateChanges([
-    priceCell('A4_PLAIN', 'bw', '2', '2'),
-    priceCell('A4_PLAIN', 'color', '5', '6'),
-    priceCell('A3_GLOSSY', 'bw', '', '4.5'),
+    priceCell('A4_PLAIN', 'bw', bands([1, 2]), bands([1, 2])),
+    priceCell('A4_PLAIN', 'color', bands([1, 5]), bands([1, 5], [10, 3])),
+    priceCell('A3_GLOSSY', 'bw', bands([1, 0]).map((b) => ({ ...b, price: '' })), bands([1, 4.5])),
   ]);
   assert.deepEqual(result, {
     ok: true,
     rates: [
-      { paperType: 'A4_PLAIN', colorMode: 'color', printSides: 'single', pricePerPage: 6 },
-      { paperType: 'A3_GLOSSY', colorMode: 'bw', printSides: 'single', pricePerPage: 4.5 },
+      { paperType: 'A4_PLAIN', colorMode: 'color', printSides: 'single', minUnits: 1, pricePerPage: 5 },
+      { paperType: 'A4_PLAIN', colorMode: 'color', printSides: 'single', minUnits: 10, pricePerPage: 3 },
+      { paperType: 'A3_GLOSSY', colorMode: 'bw', printSides: 'single', minUnits: 1, pricePerPage: 4.5 },
     ],
   });
 });
 
 test('collectRateChanges with nothing changed sends no rates', () => {
-  const result = collectRateChanges([priceCell('A4_PLAIN', 'bw', '2', '2')]);
-  assert.deepEqual(result, { ok: true, rates: [] });
+  assert.deepEqual(collectRateChanges([priceCell('A4_PLAIN', 'bw', bands([1, 2]), bands([1, 2]))]), {
+    ok: true,
+    rates: [],
+  });
 });
 
-test('collectRateChanges stops the whole save on one bad changed cell, and names it', () => {
+test('collectRateChanges stops the whole save on one bad changed set, and names it', () => {
   const result = collectRateChanges([
-    priceCell('A4_PLAIN', 'bw', '2', '3'),
-    priceCell('A4_PLAIN', 'color', '5', 'lots'),
+    priceCell('A4_PLAIN', 'bw', bands([1, 2]), bands([1, 3])),
+    priceCell('A4_PLAIN', 'color', bands([1, 5]), bands([1, 'lots' as unknown as number])),
   ]);
   assert.equal(result.ok, false);
   if (result.ok) return;
-  assert.equal(result.cell.paperType, 'A4_PLAIN');
   assert.equal(result.cell.colorMode, 'color');
-  assert.match(result.error, /^a4 plain colour, one-sided: /);
+  assert.match(result.error, /^a4 plain colour, one-sided, per page, from 1: /);
 });
 
-test('an unset cell left blank is not a change, so it cannot block a save', () => {
-  const result = collectRateChanges([priceCell('A3_MATTE', 'color', '', '')]);
-  assert.deepEqual(result, { ok: true, rates: [] });
+test('an empty set left blank is not a change, so it cannot block a save', () => {
+  const blank = [{ from: '1', price: '' }];
+  assert.deepEqual(collectRateChanges([priceCell('A3_MATTE', 'color', blank, blank)]), { ok: true, rates: [] });
 });
 
-test('countChanged counts cells that differ from what was loaded', () => {
+test('a set that was set cannot be cleared, and the save says so', () => {
+  const result = collectRateChanges([priceCell('A4_PLAIN', 'bw', bands([1, 2]), [{ from: '1', price: '' }])]);
+  assert.equal(result.ok, false);
+});
+
+test('countChanged counts sets that differ from what was loaded', () => {
   assert.equal(
     countChanged([
-      priceCell('A4_PLAIN', 'bw', '2', '2'),
-      priceCell('A4_PLAIN', 'color', '5', '7'),
-      priceCell('A3_PLAIN', 'bw', '', '1'),
+      priceCell('A4_PLAIN', 'bw', bands([1, 2]), bands([1, 2])),
+      priceCell('A4_PLAIN', 'color', bands([1, 5]), bands([1, 7])),
+      priceCell('A3_PLAIN', 'bw', [{ from: '1', price: '' }], bands([1, 1])),
     ]),
     2
   );

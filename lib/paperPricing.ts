@@ -7,7 +7,7 @@
  * backend checks the same permissions on every write.
  */
 
-import type { ColorMode, PrinterLoadout, PriceGridRow, PriceRate, PriceSides } from './api';
+import type { ColorMode, PrinterLoadout, PriceGridRow, PriceRate, PriceSides, PriceTier } from './api';
 
 /** Sanity ceiling per page, matching the backend. */
 export const MAX_PRICE_PER_PAGE = 1000;
@@ -71,22 +71,172 @@ export function groupPriceGrid(rows: readonly PriceGridRow[]): PaperPriceRow[] {
   return [...byType.values()];
 }
 
-/** Key for one editable cell: paper type, colour mode and sides. */
+/** Key for one editable set: paper type, colour mode and sides. */
 export function priceCellKey(paperType: string, colorMode: ColorMode, sides: PriceSides): string {
   return `${paperType}:${colorMode}:${sides}`;
 }
 
 /**
- * The price a customer is quoted for one cell. At a QR point, its override
- * wins over the shop-wide rule; shop-wide, only the shop rule applies.
+ * The bands in force for one set, as the customer sees them. At a QR point, its own
+ * bands win over the shop-wide ones, as a whole set. Empty when nothing is set.
  */
-export function effectivePrice(row: PriceGridRow, atKiosk: boolean, sides: PriceSides = 'single'): number | null {
+export function effectiveTiers(row: PriceGridRow, atKiosk: boolean, sides: PriceSides = 'single'): PriceTier[] {
   if (sides === 'double') {
-    if (atKiosk) return row.kioskDoublePrice ?? row.shopDoublePrice ?? null;
-    return row.shopDoublePrice ?? null;
+    return atKiosk && row.kioskDoubleTiers.length > 0 ? row.kioskDoubleTiers : row.shopDoubleTiers;
   }
-  if (atKiosk) return row.kioskPrice ?? row.shopPrice;
-  return row.shopPrice;
+  return atKiosk && row.kioskTiers.length > 0 ? row.kioskTiers : row.shopTiers;
+}
+
+/** One row of bands as typed. The first row's "from" is always 1 and is not typed. */
+export interface BandDraft {
+  from: string;
+  price: string;
+}
+
+/** The band rows to show for a set: its bands, or one empty row when nothing is set. */
+export function bandsFromTiers(tiers: readonly PriceTier[]): BandDraft[] {
+  if (tiers.length === 0) return [{ from: '1', price: '' }];
+  return tiers.map((t) => ({ from: String(t.minUnits), price: String(t.pricePerUnit) }));
+}
+
+/** A new row for the shopkeeper to fill in: the band starts and the price are both blank. */
+export function emptyBand(): BandDraft {
+  return { from: '', price: '' };
+}
+
+/** Whether a set's band rows differ from what was loaded. */
+export function bandsChanged(a: readonly BandDraft[], b: readonly BandDraft[]): boolean {
+  return JSON.stringify(normalise(a)) !== JSON.stringify(normalise(b));
+}
+
+function normalise(bands: readonly BandDraft[]) {
+  return bands.map((b) => ({ from: b.from.trim(), price: b.price.trim() }));
+}
+
+export type BandsResult =
+  | { ok: true; tiers: PriceTier[] | null }
+  | { ok: false; error: string };
+
+/**
+ * Reads the typed band rows into bands to save. Nothing typed at all means the set is
+ * not being set, and returns null. Otherwise the first band needs a price, and each
+ * further band needs a start above the one before it and a price. Any problem is named.
+ */
+export function tiersFromBands(bands: readonly BandDraft[], label = 'This price'): BandsResult {
+  // The first row's start is fixed at 1, so only its price says whether anything is typed.
+  const typed = bands.some((b, i) => (i === 0 ? b.price.trim() !== '' : b.from.trim() !== '' || b.price.trim() !== ''));
+  if (!typed) return { ok: true, tiers: null };
+
+  const tiers: PriceTier[] = [];
+  for (let i = 0; i < bands.length; i++) {
+    const band = bands[i];
+    const priceText = band.price.trim();
+    const fromText = band.from.trim();
+
+    if (i === 0) {
+      if (priceText === '') return { ok: false, error: `${label}: enter the price from 1.` };
+    } else if (fromText === '' && priceText === '') {
+      continue; // an empty spare row: nothing to save
+    }
+
+    const price = parsePrice(priceText);
+    if (!price.ok) return { ok: false, error: `${label}, from ${i === 0 ? 1 : fromText || '?'}: ${price.error}` };
+
+    let minUnits = 1;
+    if (i > 0) {
+      if (!/^\d+$/.test(fromText)) {
+        return { ok: false, error: `${label}: the band start must be a whole number, such as 10.` };
+      }
+      minUnits = Number(fromText);
+      const previous = tiers[tiers.length - 1]?.minUnits ?? 1;
+      if (minUnits <= previous) {
+        return { ok: false, error: `${label}: each band must start higher than the one before (${minUnits} is not above ${previous}).` };
+      }
+    }
+    tiers.push({ minUnits, pricePerUnit: price.value });
+  }
+  return { ok: true, tiers };
+}
+
+/**
+ * Notes about a band set that the shopkeeper may want to check. They never stop a save:
+ * the shop sets the prices it wants. The one worth flagging is when a bigger job would
+ * cost less than the job just under it, under the cliff rule.
+ */
+export function bandWarnings(tiers: readonly PriceTier[], unit: 'page' | 'sheet'): string[] {
+  const warnings: string[] = [];
+  for (let i = 1; i < tiers.length; i++) {
+    const before = tiers[i - 1];
+    const after = tiers[i];
+    const justUnder = after.minUnits - 1;
+    const costBefore = justUnder * before.pricePerUnit;
+    const costAfter = after.minUnits * after.pricePerUnit;
+    if (costAfter < costBefore) {
+      warnings.push(
+        `A job of ${after.minUnits} ${unit}s costs ${money(costAfter)}, less than a job of ${justUnder} ${unit}s at ${money(costBefore)}.`
+      );
+    }
+  }
+  return warnings;
+}
+
+function money(value: number): string {
+  return `₹${Number.isInteger(value) ? value : value.toFixed(2)}`;
+}
+
+/** One editable set: what it held when loaded, and what is typed now. */
+export interface PriceCell {
+  paperType: string;
+  label: string;
+  colorMode: ColorMode;
+  printSides: PriceSides;
+  original: BandDraft[];
+  draft: BandDraft[];
+}
+
+export type RateChanges =
+  | { ok: true; rates: PriceRate[] }
+  | { ok: false; error: string; cell: { paperType: string; colorMode: ColorMode; printSides: PriceSides } };
+
+/**
+ * The rates to send for the sets that changed. A changed set is sent whole, every band
+ * of it, so the set replaces the one in force. Unchanged sets are left out. A set that
+ * was set and is now emptied cannot be cleared, so it is refused and named.
+ */
+export function collectRateChanges(cells: readonly PriceCell[]): RateChanges {
+  const rates: PriceRate[] = [];
+  for (const cell of cells) {
+    if (!bandsChanged(cell.original, cell.draft)) continue;
+    const name = `${cell.label} ${cell.colorMode === 'bw' ? 'black and white' : 'colour'}, ${
+      cell.printSides === 'double' ? 'two-sided, per sheet' : 'one-sided, per page'
+    }`;
+    const result = tiersFromBands(cell.draft, name);
+    if (!result.ok) {
+      return { ok: false, error: result.error, cell: { paperType: cell.paperType, colorMode: cell.colorMode, printSides: cell.printSides } };
+    }
+    if (result.tiers === null) {
+      return {
+        ok: false,
+        error: `${name}: a price set cannot be cleared. Enter a new price instead.`,
+        cell: { paperType: cell.paperType, colorMode: cell.colorMode, printSides: cell.printSides },
+      };
+    }
+    for (const tier of result.tiers) {
+      rates.push({
+        paperType: cell.paperType,
+        colorMode: cell.colorMode,
+        printSides: cell.printSides,
+        minUnits: tier.minUnits,
+        pricePerPage: tier.pricePerUnit,
+      });
+    }
+  }
+  return { ok: true, rates };
+}
+
+/** How many sets differ from what was loaded. */
+export function countChanged(cells: readonly PriceCell[]): number {
+  return cells.filter((c) => bandsChanged(c.original, c.draft)).length;
 }
 
 /** A value as it sits in a price input. Empty when nothing is set. */
@@ -112,53 +262,4 @@ export function parsePrice(raw: string): PriceParse {
     return { ok: false, error: `Keep each price at ${MAX_PRICE_PER_PAGE} or less.` };
   }
   return { ok: true, value };
-}
-
-/** One editable cell: what it held when loaded, and what is typed now. */
-export interface PriceCell {
-  paperType: string;
-  label: string;
-  colorMode: ColorMode;
-  printSides: PriceSides;
-  original: string;
-  draft: string;
-}
-
-export type RateChanges =
-  | { ok: true; rates: PriceRate[] }
-  | { ok: false; error: string; cell: { paperType: string; colorMode: ColorMode; printSides: PriceSides } };
-
-/**
- * The rates to send for the cells that changed. Unchanged cells are left out,
- * so saving one price does not write the others again. Any invalid changed
- * cell stops the whole save, so nothing is half-written.
- */
-export function collectRateChanges(cells: readonly PriceCell[]): RateChanges {
-  const rates: PriceRate[] = [];
-  for (const cell of cells) {
-    if (cell.draft.trim() === cell.original.trim()) continue;
-    const parsed = parsePrice(cell.draft);
-    if (!parsed.ok) {
-      const name = `${cell.label} ${cell.colorMode === 'bw' ? 'black and white' : 'colour'}, ${
-        cell.printSides === 'double' ? 'two-sided' : 'one-sided'
-      }`;
-      return {
-        ok: false,
-        error: `${name}: ${parsed.error}`,
-        cell: { paperType: cell.paperType, colorMode: cell.colorMode, printSides: cell.printSides },
-      };
-    }
-    rates.push({
-      paperType: cell.paperType,
-      colorMode: cell.colorMode,
-      printSides: cell.printSides,
-      pricePerPage: parsed.value,
-    });
-  }
-  return { ok: true, rates };
-}
-
-/** How many cells differ from what was loaded. */
-export function countChanged(cells: readonly PriceCell[]): number {
-  return cells.filter((c) => c.draft.trim() !== c.original.trim()).length;
 }

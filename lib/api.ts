@@ -239,16 +239,30 @@ export type ColorMode = 'bw' | 'color';
  * are per physical sheet, both sides, and null where none is set (a two-sided
  * sheet then costs the one-side page price).
  */
+/**
+ * One band of a price: from `minUnits` units onward, each unit costs `pricePerUnit`.
+ * A unit is a page for one-sided work and a sheet for two-sided work, counted across
+ * every copy. The whole job is charged at the band it reaches.
+ */
+export interface PriceTier {
+  minUnits: number;
+  pricePerUnit: number;
+}
+
 export interface PriceGridRow {
   paperType: string;
   label: string;
   paperSize: string;
   finish: string;
   colorMode: ColorMode;
-  shopPrice: number | null;
-  kioskPrice: number | null;
-  shopDoublePrice?: number | null;
-  kioskDoublePrice?: number | null;
+  /** Shop-wide one-sided bands, cheapest first. Empty when not set. */
+  shopTiers: PriceTier[];
+  /** This QR point's one-sided bands, or empty when it uses the shop-wide bands. */
+  kioskTiers: PriceTier[];
+  /** Shop-wide two-sided bands, per sheet. Empty when not set. */
+  shopDoubleTiers: PriceTier[];
+  /** This QR point's two-sided bands, or empty. */
+  kioskDoubleTiers: PriceTier[];
 }
 
 export type PriceSides = 'single' | 'double';
@@ -256,8 +270,10 @@ export type PriceSides = 'single' | 'double';
 export interface PriceRate {
   paperType: string;
   colorMode: ColorMode;
-  /** Defaults to single. A double-sided rate is per sheet. */
+  /** Defaults to single. A two-sided unit is a sheet. */
   printSides?: PriceSides;
+  /** The band this price starts at. The first band is 1. Defaults to 1. */
+  minUnits?: number;
   pricePerPage: number;
 }
 
